@@ -41,8 +41,10 @@ SET_AVATAR = os.getenv("SET_AVATAR", "1") == "1"
 MSK = timezone(timedelta(hours=3))
 
 # Запись на разговор: рабочие часы, длина окна, шаг, минимум до начала (как в прототипе)
-SLOT_FROM_H = _int("SLOT_FROM_H", 11)
-SLOT_TO_H = _int("SLOT_TO_H", 21)
+# С 21.12.2026 (Артём): только будни, с 10 до 17 по Москве — последнее окно заканчивается не позже 17:00
+SLOT_FROM_H = _int("SLOT_FROM_H", 10)
+SLOT_TO_H = _int("SLOT_TO_H", 17)
+SLOT_WEEKDAYS = (0, 1, 2, 3, 4)          # пн–пт; сб и вс записи нет
 SLOT_LEN_MIN = _int("SLOT_LEN_MIN", 30)
 SLOT_STEP_MIN = _int("SLOT_STEP_MIN", 90)
 SLOT_MIN_AHEAD_MIN = _int("SLOT_MIN_AHEAD_MIN", 60)

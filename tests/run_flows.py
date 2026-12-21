@@ -276,7 +276,15 @@ async def flow_team():
     await press(uid, "Звонок")
     out = await feed(uid, contact="+79161234567")
     expect(shown(uid, "day"), "после номера — выбор дня")
-    out = await feed(uid, data="day:1")     # завтра: до окна больше двух часов при любом времени запуска
+    # 21.12: запись только пн–пт, 10:00–17:00 по Москве
+    day_btns = [x["callback_data"] for x in last_kb(uid) if x["callback_data"].startswith("day:")]
+    expect(day_btns and all((B.msk() + B.timedelta(days=int(c[4:]))).weekday() < 5 for c in day_btns), f"в списке дней только будни: {day_btns}")
+    wd = B.work_offsets(1)[0]
+    expect(all(B.slot_allowed(int(x.timestamp())) and x.hour >= 10 and (x.hour * 60 + x.minute + B.config.SLOT_LEN_MIN) <= 17 * 60
+               for x in B.free_slots(wd)), "окна — с 10 до 17 по Москве")
+    sat = next(i for i in range(1, 8) if (B.msk() + B.timedelta(days=i)).weekday() == 5)
+    expect(B.free_slots(sat) == [] and B.free_slots(sat + 1) == [], "в субботу и воскресенье окон нет")
+    out = await feed(uid, data=f"day:{wd}")     # ближайший будний день после сегодня: до окна больше двух часов
     out = await feed(uid, data=last_kb(uid)[0]["callback_data"])     # первое время
     expect(shown(uid, "confirm") or any("Записал" in (p.get("text") or "") for _, n, p, m in out), "подтверждение времени")
     out = await press(uid, "Да, буду")
@@ -352,7 +360,7 @@ async def flow_partner():
     await press(uid, "в этом месяце")
     await press(uid, "есть")
     await press(uid, "Переписка")
-    await feed(uid, data="day:1")    # завтра — чтобы напоминание «за 2 часа» ставилось при любом времени запуска
+    await feed(uid, data=f"day:{B.work_offsets(1)[0]}")    # ближайший будний день — чтобы напоминание «за 2 часа» ставилось при любом времени запуска
     await feed(uid, data=last_kb(uid)[0]["callback_data"])
     out = await press(uid, "Да, буду")
     expect(any("частые вопросы" in (p.get("text") or p.get("caption") or "") for _, n, p, m in out), "запись: «пока ждёшь — частые вопросы» в том же сообщении")
