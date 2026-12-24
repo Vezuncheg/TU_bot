@@ -957,13 +957,16 @@ async def loop(bot):
                 await asyncio.to_thread(run, f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY")
         n = await asyncio.to_thread(backfill)
         log.info(f"CRM: сделок по прежним заявкам заведено — {n}")
-        await find_denis(bot)
         for r in ("artem", "denis"):
             uid = await asyncio.to_thread(staff_id, r)
             if uid:
                 await set_commands(bot, uid)
     except Exception as e:
         log.warning(f"CRM, запуск: {e}")
+    try:
+        await find_denis(bot)           # отдельно: Telegram не ответил о Денисе — остальное уже сделано, подключится по /start
+    except Exception as e:
+        log.warning(f"CRM, поиск Дениса: {e}")
     while True:
         try:
             await tick(bot)
