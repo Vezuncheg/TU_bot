@@ -2,6 +2,7 @@
 Схема воронки и тексты — прототип v9 (Materials/Бот/Прототип_бот_и_дашборд.html), тексты — content.py.
 Запуск: python bot.py (переменные — config.py)."""
 import asyncio
+import html
 import json
 import logging
 import re
@@ -19,6 +20,7 @@ from aiogram.types import (BotCommand, CallbackQuery, FSInputFile, InlineKeyboar
 
 import config
 import content as C
+import crm
 import db
 import media
 import migrate
@@ -107,6 +109,11 @@ def hm(d):
 
 def rub(n):
     return f"{round(n):,}".replace(",", " ") + " ₽"
+
+
+def esc(x):
+    """Текст от человека внутри HTML-сообщения: «<3 Катя» без этого Telegram не принимает, и карточка не доходит (24.12)."""
+    return html.escape(str(x), quote=False)
 
 
 def mask_phone(p):
@@ -599,7 +606,7 @@ async def test_result(bot, uid, s):
 
 # ---------------- заявка → представителю ----------------
 def lead_card(u, s, lead_status, slot=None):
-    name = (u.get("first_name") or "").strip() or "—"
+    name = esc((u.get("first_name") or "").strip() or "—")
     uname = f"@{u['username']}" if u.get("username") else f"<a href=\"tg://user?id={u['user_id']}\">профиль</a>"
     br = "👥 В команде" if s.get("br") == "team" else "🚀 Партнёр"
     head = {"анкета": "📝 Анкета и видео — ещё не выбрала время", "записана": "📅 ЗАПИСЬ на разговор",
@@ -609,7 +616,7 @@ def lead_card(u, s, lead_status, slot=None):
         d = msk(slot)
         lines.append(f"Когда: <b>{dd(d)} {hm(d)}</b> (МСК) · " + ("📞 звонок" if s.get("way") == "call" else "💬 переписка в Telegram"))
     if s.get("phone"):
-        lines.append(f"Телефон: {s['phone']}")
+        lines.append(f"Телефон: {esc(s['phone'])}")
     ans = dict(s.get("ans") or {})
     for k in ("why_s1", "main_s2"):
         ans.pop(k, None)
@@ -617,7 +624,7 @@ def lead_card(u, s, lead_status, slot=None):
         ans["Типаж по тесту"] = C.TEST_RES[s["type"]][0] + {"green": " · ✅", "yellow": " · ⚠️", "red": " · ❌"}.get(s.get("verdict"), "")
     if ans:
         lines.append("")
-        lines += [f"• {k}: {v}" for k, v in ans.items()]
+        lines += [f"• {esc(k)}: {esc(v)}" for k, v in ans.items()]
     lines += ["", C.LEAD_FORWARD_HINT]
     return "\n".join(lines)
 
@@ -625,10 +632,10 @@ def lead_card(u, s, lead_status, slot=None):
 def staff_reminder(lead, kind, d):
     """Напоминание представителю о разговоре: кто, когда, как связаться (04.11, просьба Артёма)."""
     uid = lead["user_id"]
-    name = (lead.get("name") or "").strip() or "—"
+    name = esc((lead.get("name") or "").strip() or "—")
     uname = f"@{lead['username']}" if lead.get("username") else f"<a href=\"tg://user?id={uid}\">профиль</a>"
     br = "👥 В команде" if lead.get("branch") == "team" else "🚀 Партнёр"
-    way = f"📞 звонок · {lead.get('phone') or 'телефон не указан'}" if lead.get("way") == "call" else "💬 переписка в Telegram"
+    way = f"📞 звонок · {esc(lead.get('phone') or 'телефон не указан')}" if lead.get("way") == "call" else "💬 переписка в Telegram"
     lines = [f"{C.STAFF_REM[kind]} · {br}", f"{name} · {uname} · id {uid}",
              f"Когда: <b>{dd(d)} {hm(d)}</b> (МСК) · {way}"]
     if lead.get("status") == "перенесена":
@@ -648,6 +655,7 @@ async def save_lead(bot, uid, s, status, notify=False, slot=None):
     if s.get("video_battle"):
         fields["video_battle"] = s["video_battle"]["id"]
     await asyncio.to_thread(db.lead_save, uid, **fields)
+    deal_kb = await crm.lead_kb(uid)        # сделка в CRM; кнопки — только в личку Артёму
     ev(uid, "lead", f"{s.get('br')} {status}")
     if not notify:
         return
@@ -656,7 +664,7 @@ async def save_lead(bot, uid, s, status, notify=False, slot=None):
         for key in ("video_card", "video_battle"):
             if s.get(key):
                 vids.append((s[key], "Видео-визитка" if key == "video_card" else "Видео баттла"))
-    await notify_team(bot, uid, lead_card(u, s, status, slot), vids, team=True)
+    await notify_team(bot, uid, lead_card(u, s, status, slot), vids, team=True, artem_kb=deal_kb)
 
 
 _team_warned = {}         # чат → когда последний раз предупреждали Артёма (не чаще раза в час на чат)
@@ -684,7 +692,8 @@ def team_chats(team=True):
 
 
 def is_team_chat(msg):
-    return msg.chat.id in team_chats(True)
+    # 24.12: Денис отвечает девушкам на сообщения по своим сделкам так же, через «Ответить»
+    return msg.chat.id in team_chats(True) or msg.chat.id == crm.staff_id("denis")
 
 
 async def warn_artem(bot, chat, e):
@@ -699,8 +708,8 @@ async def warn_artem(bot, chat, e):
         pass
 
 
-async def _send_to(bot, chat, uid, text, videos, forward):
-    m = await bot.send_message(chat, text)
+async def _send_to(bot, chat, uid, text, videos, forward, markup=None):
+    m = await bot.send_message(chat, text, reply_markup=markup)
     await asyncio.to_thread(db.relay_set, chat, m.message_id, uid)
     for v, cap in videos:
         if v.get("note"):
@@ -713,13 +722,13 @@ async def _send_to(bot, chat, uid, text, videos, forward):
         bg(db.relay_set, chat, fm.message_id, uid)
 
 
-async def notify_team(bot, uid, text, videos=(), forward=None, team=True):
+async def notify_team(bot, uid, text, videos=(), forward=None, team=True, artem_kb=None):
     """Сообщение представителю. Заявки (team=True) — Артёму в чат с ботом и в рабочую группу; переписка
     (team=False) — только Артёму. На каждое можно ответить через «Ответить» — бот перешлёт ответ человеку."""
     for chat in team_chats(team):
         try:
             try:
-                await _send_to(bot, chat, uid, text, videos, forward)
+                await _send_to(bot, chat, uid, text, videos, forward, artem_kb if chat == config.ARTEM_CHAT_ID else None)
             except TelegramMigrateToChat as e:
                 # Telegram превратил группу в супергруппу — у неё новый номер; запоминаем и шлём туда
                 new = e.migrate_to_chat_id
@@ -746,8 +755,16 @@ async def to_team(bot, uid, text, forward=None, team=False):
     """Сообщение представителю с возможностью ответить через бота. По умолчанию — переписка, только Артёму;
     team=True — это заявка (просьба познакомить и т. п.), идёт и в рабочую группу."""
     u = await asyncio.to_thread(db.get_user, uid) or {"user_id": uid}
-    who = f"@{u['username']}" if u.get("username") else f"<a href=\"tg://user?id={uid}\">{u.get('first_name') or 'профиль'}</a>"
-    await notify_team(bot, uid, f"{text}\nОт: {who} · id {uid}\n\n{C.LEAD_FORWARD_HINT}", forward=forward, team=team)
+    who = f"@{u['username']}" if u.get("username") else f"<a href=\"tg://user?id={uid}\">{esc(u.get('first_name') or 'профиль')}</a>"
+    full = f"{text}\nОт: {who} · id {uid}\n\n{C.LEAD_FORWARD_HINT}"
+    if not team and await crm.owner_of(uid) == "denis":
+        # решение Артёма 24.12: сделка у Дениса — переписка приходит только ему
+        try:
+            return await _send_to(bot, await asyncio.to_thread(crm.staff_id, "denis"), uid, full, (), forward)
+        except Exception as e:
+            log.warning(f"сообщение {uid} не дошло Денису: {e}")
+            full = "⚠️ Сделку ведёт Денис, но ему сообщение не дошло — передай сам.\n\n" + full
+    await notify_team(bot, uid, full, forward=forward, team=team)
 
 
 # =====================================================================
@@ -789,6 +806,7 @@ async def h_start(msg: Message, command: CommandObject):
         if u.get("no_warmup"):
             bg(db.set_user, uid, no_warmup=0)       # сам нажал /start — снова можно писать
         await save_sess(uid, s)
+    await crm.on_start(msg.bot, msg.from_user)      # Денис: подключить к сделкам
 
 
 @router.message(F.chat.type == "private", Command("menu"))
@@ -1139,7 +1157,7 @@ async def h_text(msg: Message):
         else:
             ev(uid, "free_text", text[:100])
             await show(bot, uid, s, "freeText")
-            asyncio.create_task(forward_if_lead(bot, uid, f"💬 Написала боту:\n«{text[:1000]}»"))
+            asyncio.create_task(forward_if_lead(bot, uid, f"💬 Написала боту:\n«{esc(text[:1000])}»"))
         await save_sess(uid, s)
 
 
@@ -1292,6 +1310,7 @@ def build_dp():
     dp = Dispatcher()
     router.callback_query.outer_middleware(Latency())
     router.message.outer_middleware(Latency())
+    dp.include_router(crm.router)       # первым: кнопки crm:… и ответы команды на вопросы CRM; остальное идёт дальше
     dp.include_router(router)
 
     @dp.errors()
@@ -1320,6 +1339,7 @@ async def main():
     asyncio.create_task(check_team_chats(bot))
     asyncio.create_task(warmup_media(bot))
     asyncio.create_task(scheduler(bot))
+    asyncio.create_task(crm.loop(bot))
     log.info("TeamUniverse bot started (v2)")
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 

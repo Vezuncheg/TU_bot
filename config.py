@@ -29,6 +29,10 @@ ADMIN_IDS = {int(x) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().
 if ARTEM_CHAT_ID > 0:
     ADMIN_IDS.add(ARTEM_CHAT_ID)
 
+# CRM (24.12.2026): Денис. Номер бот узнаёт сам, когда Денис нажмёт /start; DENIS_CHAT_ID — если нужно задать вручную
+DENIS_USERNAME = os.getenv("DENIS_USERNAME", "denis_teamuniverse").lower().lstrip("@")
+DENIS_CHAT_ID = _int("DENIS_CHAT_ID")
+
 CHANNEL_URL = "https://t.me/teamuniverse_live"      # новый канал (решение 19.10); старая переменная CHANNEL_URL не используется
 # Канал для проверки подписки перед материалами (бот должен быть его администратором).
 # Старая переменная CHANNEL_ID указывала на прежний канал — не используется.
