@@ -284,6 +284,11 @@ async def flow_team():
                for x in B.free_slots(wd)), "окна — с 10 до 17 по Москве")
     sat = next(i for i in range(1, 8) if (B.msk() + B.timedelta(days=i)).weekday() == 5)
     expect(B.free_slots(sat) == [] and B.free_slots(sat + 1) == [], "в субботу и воскресенье окон нет")
+    # 29.12: новогодние дни закрыты, кроме 5 и 8 января
+    D = lambda m, d, y=2027: B.msk().replace(year=y, month=m, day=d, hour=10, minute=0, second=0, microsecond=0)
+    hol = [D(12, 30, 2026), D(12, 31, 2026)] + [D(1, i) for i in range(1, 13)]
+    expect([x.day for x in hol if B.slot_allowed(int(x.timestamp()))] == [5, 8, 11, 12] and B.slot_allowed(int(D(12, 29, 2026).timestamp())),
+           "с 30.12 по 10.01 запись только 5 и 8 января, с 11.01 — как обычно")
     out = await feed(uid, data=f"day:{wd}")     # ближайший будний день после сегодня: до окна больше двух часов
     out = await feed(uid, data=last_kb(uid)[0]["callback_data"])     # первое время
     expect(shown(uid, "confirm") or any("Записал" in (p.get("text") or "") for _, n, p, m in out), "подтверждение времени")

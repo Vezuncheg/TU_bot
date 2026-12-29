@@ -365,12 +365,20 @@ async def sc_chatWay(bot, uid, s, **kw):
 
 
 # ---------------- запись на разговор ----------------
+def day_open(d):
+    """Есть ли в этот день (по Москве) запись: будни, кроме закрытых периодов из настроек."""
+    if d.weekday() not in config.SLOT_WEEKDAYS:
+        return False
+    day = d.date()
+    return day in config.SLOT_OPEN_DAYS or not any(a <= day <= b for a, b in config.SLOT_CLOSED)
+
+
 def free_slots(day_off, taken=None):
     """Свободные окна дня: рабочие часы минус уже занятые записи (как в прототипе; Google Календарь — позже)."""
     now = msk()
     base = (now + timedelta(days=day_off)).replace(hour=0, minute=0, second=0, microsecond=0)
-    if base.weekday() not in config.SLOT_WEEKDAYS:
-        return []                          # выходные — записи нет
+    if not day_open(base):
+        return []                          # выходные и закрытые дни — записи нет
     t0, t1 = int(base.timestamp()), int((base + timedelta(days=1)).timestamp())
     if taken is None:
         try:
@@ -392,7 +400,7 @@ def slot_allowed(ts):
     """Время записи — в рабочий день и в рабочие часы (по Москве)."""
     d = msk(ts)
     m = d.hour * 60 + d.minute
-    return (d.weekday() in config.SLOT_WEEKDAYS and config.SLOT_FROM_H * 60 <= m
+    return (day_open(d) and config.SLOT_FROM_H * 60 <= m
             and m + config.SLOT_LEN_MIN <= config.SLOT_TO_H * 60)
 
 
@@ -408,9 +416,9 @@ DAY_LOOKAHEAD = 14     # на сколько дней вперёд ищем ра
 
 
 def work_offsets(start=0, limit=DAY_LOOKAHEAD):
-    """Сдвиги в днях от сегодня (по Москве), которые приходятся на рабочие дни записи (пн–пт)."""
+    """Сдвиги в днях от сегодня (по Москве), которые приходятся на дни записи (пн–пт, кроме закрытых)."""
     now = msk()
-    return [i for i in range(start, limit) if (now + timedelta(days=i)).weekday() in config.SLOT_WEEKDAYS]
+    return [i for i in range(start, limit) if day_open(now + timedelta(days=i))]
 
 
 def days_with_slots(start=0, count=3):
@@ -468,7 +476,7 @@ async def sc_done(bot, uid, s, ts=0, **kw):
     lead = await asyncio.to_thread(db.lead_get_open, uid)
     mine = lead and lead.get("slot_ts") == ts
     if not mine and not slot_allowed(ts):
-        # кнопка из старого сообщения: выходной или время вне 10–17 по Москве
+        # кнопка из старого сообщения: выходной, закрытый день или время вне 10–17 по Москве
         s["screen"] = "day"
         ev(uid, "screen", "day")
         return await sc_day(bot, uid, s, prefix=C.SLOT_OFF)

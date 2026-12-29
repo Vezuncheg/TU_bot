@@ -1,7 +1,7 @@
 """Настройки бота. Значения — из переменных окружения (Railway → Variables) или файла .env.
 Имена прежних переменных сохранены: новый бот запускается на том же наборе, что и старый."""
 import os
-from datetime import timedelta, timezone
+from datetime import date, timedelta, timezone
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -49,6 +49,9 @@ MSK = timezone(timedelta(hours=3))
 SLOT_FROM_H = _int("SLOT_FROM_H", 10)
 SLOT_TO_H = _int("SLOT_TO_H", 17)
 SLOT_WEEKDAYS = (0, 1, 2, 3, 4)          # пн–пт; сб и вс записи нет
+# Новогодние дни (29.12.2026, Артём): с 30 декабря по 10 января записи нет, кроме 5 и 8 января
+SLOT_CLOSED = ((date(2026, 12, 30), date(2027, 1, 10)),)          # периоды без записи, обе даты включительно
+SLOT_OPEN_DAYS = (date(2027, 1, 5), date(2027, 1, 8))             # дни внутри периода, когда запись есть
 SLOT_LEN_MIN = _int("SLOT_LEN_MIN", 30)
 SLOT_STEP_MIN = _int("SLOT_STEP_MIN", 90)
 SLOT_MIN_AHEAD_MIN = _int("SLOT_MIN_AHEAD_MIN", 60)
